@@ -1,48 +1,47 @@
 package med.voll.api.infra.security;
 
-import med.voll.api.domain.usuario.Usuario;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
+import java.util.stream.Collectors;
 
 @Service
 public class TokenService {
 
-    private final JwtEncoder jwtEncoder;
-    private final JwtDecoder jwtDecoder;
+    @Autowired
+    private JwtEncoder encoder;
 
-    public TokenService(JwtEncoder jwtEncoder, JwtDecoder jwtDecoder) {
-        this.jwtEncoder = jwtEncoder;
-        this.jwtDecoder = jwtDecoder;
+    public Instant expirationToken() {
+        return Instant.now()
+                .atZone(ZoneId.of("America/Sao_Paulo"))
+                .plusHours(1)
+                .toInstant();
     }
 
-    public String gerarToken(Usuario usuario) {
-        Instant now = Instant.now();
+    public String generateToken(Authentication authentication) {
+        String scopes = authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .collect(Collectors.joining(" "));
 
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("API Voll.med")
-                .subject(usuario.getLogin())
-                .issuedAt(now)
-                .expiresAt(now.plus(2, ChronoUnit.HOURS))
+        String role = ((UserAuthenticated) authentication.getPrincipal()).getRole();
+
+        var claims = JwtClaimsSet.builder()
+                .issuer("vollmed-api")
+                .issuedAt(Instant.now())
+                .expiresAt(expirationToken())
+                .subject(authentication.getName())
+                .claim("scope", scopes)
+                .claim("role", role)
                 .build();
 
-        try {
-            return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
-        } catch (Exception exception) {
-            throw new RuntimeException("erro ao gerar token jwt", exception);
-        }
-    }
-
-    public String getSubject(String tokenJWT) {
-        try {
-            return jwtDecoder.decode(tokenJWT).getSubject();
-        } catch (Exception exception) {
-            throw new RuntimeException("Token JWT inválido ou expirado!");
-        }
+        JwsHeader jwsHeader = JwsHeader.with(MacAlgorithm.HS256).build();
+        return encoder.encode(JwtEncoderParameters.from(jwsHeader, claims))
+                .getTokenValue();
     }
 }
